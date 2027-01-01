@@ -41,6 +41,8 @@ There are 90 particles floating freely in the void. You can adjust their size us
 FX are on by default and include Scanlines, Vignette, Sync Roll, and Pixelate. These can all be toggled on and all individually and the Pixelate effect can be adjusted with the Pixel Size slider.
 
 ## PALETTE
+![palette](assets/TGWV_palette.png)
+
 There are two default palette presets that cycle through a serious of colour schemes as the music playing:  
 - Great Work: Nigredo, Albedo, Citrinitas, Rubedo
 - Energy: Root, Sacral, Solar Plexus, Heart, Throat, Third Eye, Crown
