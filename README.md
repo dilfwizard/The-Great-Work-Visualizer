@@ -1,4 +1,4 @@
-# The-Great-Work-Visualizer
+# The Great Work Visualizer
 An audio visualizer that takes live audio as well as audio files, and records the output to MP4 or WEBM. Includes multiple options and FX. Test it live at https://rickysummer.com/video/great-work-visualizer or download and run locally.
 
 ## INPUT
