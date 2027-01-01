@@ -21,6 +21,8 @@ The GLYPH RING (the ring of sigils rotating around the central star sigil) comes
 - Custom: which allows you to input your own letters, emojis and unicode characters.
 
 ## CENTRAL SIGIL
+![sigils](assets/TGWV_sigil.png)
+
 The Points slider adjusts the number of points that the CENTRAL SIGIL possesses, from 3 to 12.  
 The CENTRAL SIGIL itself will pulse, glow and glitch based on the audio input:  
 - BASS: Enlarge
