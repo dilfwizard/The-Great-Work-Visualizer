@@ -11,6 +11,8 @@ Hitting RECORD will start recording what is currently visible on screen (excludi
 Hit RECORD again to save the video file. **The Great Work** will attempt to save to .MP4 if your browser supports it. Otherwise, .WEBM will be used as a fallback. The recorded file will be at 1080p at 60fps.
 
 ## GLYPH RING
+![glyphs](assets/TGWV_glyphs.png)
+
 The GLYPH RING (the ring of sigils rotating around the central star sigil) comes with four pre-made options including:  
 - Planetary: ♄ ♃ ♂ ☉ ♀ ☿ ☽
 - Alchemical: 🜂 🜄 🜁 🜃 ☿ ☽ ☉
