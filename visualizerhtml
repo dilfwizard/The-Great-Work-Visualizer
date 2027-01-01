@@ -1,0 +1,1288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>The Great Work — Audio Visualizer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,500&family=JetBrains+Mono:wght@400;500&family=VT323&family=Pirata+One&display=swap" rel="stylesheet">
+<!-- ===== STYLE (CSS) ===== -->
+<style>
+  /* ===== Global Colours ===== */
+  :root{
+    --bg-void:#0a0906;
+    --ink:#050403;
+    --red:#c0432a;
+    --copper:#b5651d;
+    --ember:#c0432a;
+    --parchment:#e8e2d0;
+    --violet:#1a0f2e;
+    --line: rgba(201, 39, 39, 0.35);
+    --panel-bg: rgba(8,7,5,0.72);
+  }
+  /* ===== Page basics: full screen, no scrolling, default font ===== */
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; padding:0; width:100%; height:100%; overflow:hidden;
+    background:var(--ink);
+    font-family:'Pirata One', serif;
+    color:var(--parchment);
+  }
+  canvas{
+    position:fixed; inset:0; display:block; width:100%; height:100%;
+    background:var(--bg-void);
+    image-rendering:pixelated;   /* stretch a small picture into crisp blocks */
+  }
+  .mono{ font-family:'JetBrains Mono', monospace; letter-spacing:0.03em; }
+
+  /* ===== Screen FX: scanlines, vignette, sync roll ===== */
+  #crtOverlay{
+    position:fixed; inset:0; z-index:3; pointer-events:none; mix-blend-mode:screen;
+    background:
+      repeating-linear-gradient(
+        to bottom,
+        rgba(255,255,255,0.05) 0px,
+        rgba(255,255,255,0.05) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+    animation: flicker 6.2s infinite;
+  }
+  #crtVignette{
+    position:fixed; inset:0; z-index:3; pointer-events:none;
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.55) 100%);
+  }
+  #crtSync{
+    position:fixed; left:0; right:0; height:60px; z-index:3; pointer-events:none;
+    background:linear-gradient(to bottom, rgba(255,255,255,0.05), transparent);
+    animation: sync 9s linear infinite;
+  }
+  @keyframes flicker{
+    0%,100%{ opacity:0.9; } 42%{ opacity:0.9; } 43%{ opacity:0.6; } 44%{ opacity:0.9; }
+    71%{ opacity:0.9; } 72%{ opacity:0.7; } 73%{ opacity:0.9; }
+  }
+  @keyframes sync{
+    0%{ top:-60px; } 100%{ top:100vh; }
+  }
+  body.no-scanlines #crtOverlay{ display:none; }
+  body.no-vignette #crtVignette{ display:none; }
+  body.no-sync #crtSync{ display:none; }
+
+  /* ===== FX buttons: two-column layout ===== */
+  .fx-toggle-grid{ display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px; }
+  .fx-toggle-grid .sigil-btn{ font-size:14px; padding:8px 6px; text-align:center; }
+
+  /* ===== Splash Screen: mode select ===== */
+  #veil{
+    position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    flex-direction:column; gap:18px; text-align:center; padding:24px;
+    background: radial-gradient(ellipse at center, rgba(26,15,46,0.55) 0%, rgba(5,4,3,0.92) 70%);
+    z-index:5; transition:opacity .8s ease;
+  }
+  #veil h1{
+    font-family:'Pirata One', monospace,; font-weight:400; font-size:clamp(32px,5vw,52px); margin:0;
+    color:var(--red); letter-spacing:0.08em;
+    text-shadow:0 0 24px rgba(201, 39, 39, 0.5), 0 0 2px rgba(201, 39, 39, 0.8);
+  }
+  #veil p{ margin:0; opacity:.75; font-size:16px; max-width:440px; line-height:1.5;}
+  #veil.hidden{ opacity:0; pointer-events:none; }
+
+  /* ===== Button Rules: normal, hover, active and recording style ===== */
+  .sigil-btn{
+    appearance:none; border:1px solid var(--line); background:rgba(201,162,39,0.06);
+    color:var(--parchment); padding:10px 20px; border-radius:2px; cursor:pointer;
+    font-family:'VT323', serif; font-size:16px; letter-spacing:0.05em;
+    transition:all .25s ease; white-space:nowrap;
+  }
+  .sigil-btn:hover{ background:rgba(201,162,39,0.16); border-color:var(--red); }
+  .sigil-btn:disabled{ opacity:.35; cursor:not-allowed; }
+  .sigil-btn.active{ background:var(--red); color:var(--ink); border-color:var(--red); font-weight:600;}
+  .sigil-btn.record{ border-color:rgba(192,67,42,0.5); }
+  .sigil-btn.record.on{ background:var(--ember); color:var(--parchment); border-color:var(--ember);
+    animation:pulse-rec 1.4s infinite;}
+  @keyframes pulse-rec{ 0%,100%{box-shadow:0 0 0 0 rgba(192,67,42,0.55);} 50%{box-shadow:0 0 0 8px rgba(192,67,42,0);} }
+
+  /* ===== Microphone Indicator: red button, blinking dot ===== */
+  #micBtn.on{ background:var(--ember); color:var(--parchment); border-color:var(--ember); }
+  #liveStatus.on::before{ content:'● '; color:var(--ember); animation:blink 1.2s infinite; }
+  @keyframes blink{ 0%,100%{opacity:1;} 50%{opacity:.2;} }
+
+  input[type=file]{ display:none; }
+
+  /* ===== UI panel ===== */
+  #panel{
+    position:fixed; top:20px; left:20px; z-index:4;
+    background:var(--panel-bg); border:2px solid var(--red); border-radius:0;
+    box-shadow:0 0 0 1px var(--ink), 0 0 18px rgba(201, 39, 39, 0.25) inset;
+    backdrop-filter: blur(6px); padding:16px 18px; width:330px;
+    transition:transform .35s ease, opacity .35s ease;
+    font-family:'VT323', monospace;
+    max-width:calc(100vw - 40px);   /* never wider than the screen */
+    max-height:90vh; overflow-x:hidden; overflow-y:auto;
+  }
+  #panel.collapsed{ transform:translateX(-110%); opacity:0; pointer-events:none; }
+  #panel::-webkit-scrollbar{ width:6px; }
+  #panel::-webkit-scrollbar-thumb{ background:var(--line); }
+
+  #panel h2{ margin:0 0 12px; font-size:25px; letter-spacing:0.14em; text-transform:uppercase; text-align: center;
+    color:var(--red); font-weight:400; font-family:'VT323',monospace;}
+  #panel h2::before{ content:'🜂🜃 '; }
+  #panel h2::after{ content:' 🜁🜄'; }
+
+  #panel label, #panel select, #panel .row span{ font-family:'VT323', monospace; font-size:17px; }
+
+  /* ===== Menus, colour picker, boxes ===== */
+  select, .text-input{
+    width:100%; background:rgba(0,0,0,0.4); border:1px solid var(--line); color:var(--parchment);
+    padding:6px 8px; font-family:'VT323',monospace; font-size:16px; margin-bottom:10px;
+  }
+  .color-row{
+    display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:auto auto;
+    grid-auto-flow:column; justify-items:center; gap:4px 8px; margin-bottom:10px;  /* name above its colour */
+  }
+  .color-row label{ font-size:14px; opacity:.8; font-family:'JetBrains Mono',monospace; letter-spacing:0; }
+  input[type=color]{
+    width:34px; height:26px; border:1px solid var(--line); background:none; padding:0; cursor:pointer;
+  }
+  fieldset{ min-width:0; border:1px solid var(--line); margin:0 0 12px; padding:10px; }
+  fieldset legend{ font-family:'VT323',monospace; font-size:15px; color:var(--red); padding:0 6px; letter-spacing:0.08em; text-transform:uppercase; }
+
+  .row{ display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
+  .row.tight .sigil-btn{ flex:1; padding:8px 6px; font-size:14px; text-align:center;}
+
+  /* ===== File picker and track name ===== */
+  #dropLabel{
+    display:block; width:100%; text-align:center; padding:14px; margin-bottom:12px;
+    border:1px dashed var(--line); border-radius:2px; cursor:pointer; font-size:15px;
+    transition:all .2s ease;
+  }
+  #dropLabel:hover{ border-color:var(--red); background:rgba(201,162,39,0.06); }
+
+  #trackName{ font-size:13px; opacity:.65; margin:0 0 12px; word-break:break-all; min-height:16px;}
+
+  /* ===== Sliders ===== */
+  .slider-row{ margin-bottom:10px; }
+  .slider-row label{ display:flex; justify-content:space-between; font-size:13px; opacity:.75; margin-bottom:4px; }
+  input[type=range]{
+    width:100%; -webkit-appearance:none; height:2px; background:var(--line); outline:none;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:12px; height:12px; border-radius:50%;
+    background:var(--red); cursor:pointer; border:1px solid var(--ink);
+  }
+
+  /* ===== Status: stage name, timer ===== */
+  #readout{
+    display:flex; justify-content:space-between; font-size:12px; opacity:.7; margin-top:6px;
+    padding-top:10px; border-top:1px solid var(--line);
+  }
+
+  /* ===== Moon Button: opens and hides UI panel ===== */
+  #toggle{
+    position:fixed; top:20px; left:20px; z-index:6; width:38px; height:38px;
+    border:1px solid var(--line); background:var(--panel-bg); color:var(--red);
+    border-radius:50%; cursor:pointer; font-size:18px; display:flex; align-items:center; justify-content:center;
+    backdrop-filter:blur(6px); transition:transform .2s ease;
+  }
+  #toggle:hover{ transform:scale(1.08); }
+
+  a#dl{ display:none; }
+
+  ::selection{ background:var(--red); color:var(--ink); }
+</style>
+</head>
+<body>
+
+<!-- ===== STRUCTURE: HTML Page contents ===== -->
+<canvas id="canvas"></canvas>
+<div id="crtOverlay"></div>
+<div id="crtVignette"></div>
+<div id="crtSync"></div>
+
+<!-- ===== Splash Screen: title + two start buttons ===== -->
+<div id="veil">
+  <h1>The Great Work</h1>
+  <p>Load a track. The seal will draw itself from its frequencies — moving through the steps of the alchemical process as the work unfolds.</p>
+  <label id="dropLabel2" class="sigil-btn" for="fileInput" style="padding:14px 28px; font-size:18px;">Choose a track</label>
+  <button id="veilLiveBtn" class="sigil-btn" style="padding:14px 28px; font-size:18px; border-color:var(--ember);">Go Live (microphone)</button>
+</div>
+
+<!-- ===== Moon Button ===== -->
+<button id="toggle" title="Show / hide panel">☽</button>
+
+<!-- ===== UI Panel: input, record, sensitivity, glyphs, sigil, effects, colours, stages ===== -->
+<div id="panel" class="collapsed">
+  <h2>Great Work</h2>
+
+  <fieldset>
+    <legend>Input Source</legend>
+    <div class="row tight" style="margin-bottom:10px;">
+      <button class="sigil-btn input-mode-btn active" data-mode="file">FILE</button>
+      <button class="sigil-btn input-mode-btn" data-mode="live">LIVE</button>
+    </div>
+
+    <div id="fileControls">
+      <label id="dropLabel" for="fileInput">Draw from a sound file</label>
+      <input type="file" id="fileInput" accept="audio/*">
+      <p id="trackName" class="mono"></p>
+      <div class="row tight">
+        <button class="sigil-btn" id="playBtn" disabled>PLAY</button>
+        <button class="sigil-btn" id="stopBtn" disabled>STOP</button>
+      </div>
+    </div>
+
+    <div id="liveControls" style="display:none;">
+      <select id="micSelect" style="display:none;"></select>
+      <button class="sigil-btn" id="micBtn" style="width:100%;">Enable Microphone</button>
+      <p id="liveStatus" class="mono" style="font-size:13px; opacity:.7; margin:8px 0 0;">Not listening</p>
+    </div>
+  </fieldset>
+
+  <div class="row tight">
+    <button class="sigil-btn record" id="recBtn" disabled>RECORD</button>
+  </div>
+
+  <div class="slider-row">
+    <label><span>Sensitivity</span><span id="sensVal" class="mono">1.0</span></label>
+    <input type="range" id="sensSlider" min="0.4" max="2.2" step="0.05" value="1.0">
+  </div>
+
+  <fieldset>
+    <legend>Glyph Ring</legend>
+    <select id="glyphSetSelect">
+      <option value="planetary">Planetary (7)</option>
+      <option value="alchemical">Alchemical (7)</option>
+      <option value="elemental">Elemental (4)</option>
+      <option value="runic">Elder Futhark (12)</option>
+      <option value="custom">Custom…</option>
+    </select>
+    <input type="text" id="customGlyphs" class="text-input" placeholder="type symbols, comma separated: ☉,☽,☿"
+      style="display:none;">
+  </fieldset>
+
+  <fieldset>
+    <legend>Central Sigil</legend>
+    <div class="slider-row" style="margin-bottom:0;">
+      <label><span>Points</span><span id="sigilPtsVal" class="mono">7</span></label>
+      <input type="range" id="sigilPtsSlider" min="3" max="12" step="1" value="7">
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Particles</legend>
+    <div class="slider-row">
+      <label><span>Size</span><span id="partSizeVal" class="mono">1.0</span></label>
+      <input type="range" id="partSizeSlider" min="0.3" max="4" step="0.1" value="1">
+    </div>
+    <div class="fx-toggle-grid" style="margin-bottom:0;">
+      <button class="sigil-btn" id="partTriBtn">Triangles</button>
+      <button class="sigil-btn" id="partStarBtn">Starfield</button>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Display FX</legend>
+    <div class="fx-toggle-grid">
+      <button class="sigil-btn fx-btn active" id="fxScanlines" data-fx="scanlines">Scanlines</button>
+      <button class="sigil-btn fx-btn active" id="fxVignette" data-fx="vignette">Vignette</button>
+      <button class="sigil-btn fx-btn active" id="fxSync" data-fx="sync">Sync Roll</button>
+      <button class="sigil-btn fx-btn active" id="fxPixelate" data-fx="pixelate">Pixelate</button>
+    </div>
+    <div class="slider-row" id="pixelSizeRow">
+      <label><span>Pixel Size</span><span id="pixelSizeVal" class="mono">4</span></label>
+      <input type="range" id="pixelSizeSlider" min="2" max="16" step="1" value="4">
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Palette</legend>
+    <div class="color-row">
+      <label>Void / bg</label><input type="color" id="colorBg" value="#0a0906">
+      <label>Primary</label><input type="color" id="colorA" value="#c9a227">
+      <label>Accent</label><input type="color" id="colorB" value="#c9a227">
+    </div>
+    <div class="row tight" style="margin-bottom:10px;">
+      <button class="sigil-btn stage-set-btn active" data-set="greatWork">Great Work</button>
+      <button class="sigil-btn stage-set-btn" data-set="energy">Energy</button>
+    </div>
+  </fieldset>
+
+  <div class="row tight" style="margin-top:2px;">
+    <button class="sigil-btn stage-btn active" data-stage="auto">Auto</button>
+    <button class="sigil-btn stage-btn" data-stage="custom">Custom</button>
+  </div>
+  <div id="stageIndividualButtons" class="row tight"></div>
+
+  <div id="readout" class="mono">
+    <span id="stageLabel">—</span>
+    <span id="timeLabel">00:00 / 00:00</span>
+  </div>
+
+  <!-- ===== Made by Ricky Summer & AUGUR label ===== -->
+  <div style="margin-top:15px; text-align:center;">
+  <div style="display:inline-block;">
+    <span style="font-size:14px; line-height:1; color:var(--parchment); opacity:0.5; display:flex; justify-content:space-between;">
+      <span>Made by</span>
+      <span>version 1.5.2</span>
+    </span>
+    <pre style="font-size:8.6px; line-height:1; margin:0px 0 0 0; color:var(--red); opacity:0.5;">
+╦═╗╦╔═╗╦╔═╦ ╦  ╔═╗╦ ╦╔╦╗╔╦╗╔═╗╦═╗   ┬   ╔═╗╦ ╦╔═╗╦ ╦╦═╗
+╠╦╝║║  ╠╩╗╚╦╝  ╚═╗║ ║║║║║║║║╣ ╠╦╝  ┌┼─  ╠═╣║ ║║ ╦║ ║╠╦╝
+╩╚═╩╚═╝╩ ╩ ╩   ╚═╝╚═╝╩ ╩╩ ╩╚═╝╩╚═  └┘   ╩ ╩╚═╝╚═╝╚═╝╩╚═</pre>
+  </div>
+</div>
+
+</div>
+
+<!-- ===== Download Link: not visible in UI ===== -->
+<a id="dl"></a>
+
+<audio id="audioEl" crossorigin="anonymous" style="display:none;"></audio>
+
+<!-- ===== BEHAVIOUR: JavaScript mechanics ===== -->
+<script>
+(() => {
+
+  // ===== CONTROLS =====
+  // Define button and slider names.
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const audioEl = document.getElementById('audioEl');
+  const fileInput = document.getElementById('fileInput');
+  const playBtn = document.getElementById('playBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const recBtn = document.getElementById('recBtn');
+  const trackName = document.getElementById('trackName');
+  const veil = document.getElementById('veil');
+  const panel = document.getElementById('panel');
+  const toggleBtn = document.getElementById('toggle');
+  const sensSlider = document.getElementById('sensSlider');
+  const sensVal = document.getElementById('sensVal');
+  const stageLabel = document.getElementById('stageLabel');
+  const timeLabel = document.getElementById('timeLabel');
+  const stageButtons = [...document.querySelectorAll('.stage-btn')];
+  const dl = document.getElementById('dl');
+  const inputModeButtons = [...document.querySelectorAll('.input-mode-btn')];
+  const fileControls = document.getElementById('fileControls');
+  const liveControls = document.getElementById('liveControls');
+  const micBtn = document.getElementById('micBtn');
+  const micSelect = document.getElementById('micSelect');
+  const liveStatus = document.getElementById('liveStatus');
+
+  let dpr = Math.max(1, window.devicePixelRatio || 1);
+
+
+  // ===== SCREEN SIZE =====
+  // Small spare canvas for pixelation FX, resizing to fit the window.
+  // Pixelate FX buffer — declared here (before resize) so resize() can keep it matched to the main canvas's actual pixel dimensions.
+  let pixelateOn = true;
+  let pixelSize = 4;
+  let scale = 1;   // how much smaller than the screen it's drawn
+
+  function resize(){
+    dpr = Math.max(1, window.devicePixelRatio || 1);
+    scale = pixelateOn ? 1/pixelSize : 1;
+    canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr * scale));
+    canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr * scale));
+    ctx.setTransform(dpr*scale,0,0,dpr*scale,0,0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+
+  // ===== SOUND WIRING =====
+  // Connects a file or microphone to the analyser.
+  // NOTE: Analyser and recDest are permanent and shared.
+  // The "active" source connects into the analyser.
+  // Only file source connects to speakers as well - the mic does not, to avoid feedback.
+  let audioCtx, analyser, sourceNode, recDest, freqData, bandCount;
+  let micStream = null, micSourceNode = null;
+  let activeSourceNode = null;
+  let inputMode = 'file'; // 'file' | 'live'
+  let liveStartTime = 0;
+  let sensitivity = 1.0;
+  sensSlider.addEventListener('input', () => {
+    sensitivity = parseFloat(sensSlider.value);
+    sensVal.textContent = sensitivity.toFixed(2);
+  });
+
+  function initAudio(){
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.78;
+    bandCount = analyser.frequencyBinCount;
+    freqData = new Uint8Array(bandCount);
+    recDest = audioCtx.createMediaStreamDestination();
+    analyser.connect(recDest);
+
+    sourceNode = audioCtx.createMediaElementSource(audioEl);
+  }
+
+  function disconnectActiveSource(){
+    if (activeSourceNode){
+      try{ activeSourceNode.disconnect(); }catch(e){}
+    }
+    activeSourceNode = null;
+  }
+
+  function connectFileSource(){
+    disconnectActiveSource();
+    sourceNode.connect(analyser);
+    sourceNode.connect(audioCtx.destination);
+    activeSourceNode = sourceNode;
+  }
+
+
+  // ===== MICROPHONE =====
+  // Turn the mic on and off, and list the available inputs.
+  async function connectLiveSource(deviceId){
+    const constraints = {
+      audio: {
+        echoCancellation:false, noiseSuppression:false, autoGainControl:false,
+        ...(deviceId ? { deviceId:{ exact: deviceId } } : {}),
+      }
+    };
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    // stop any prior mic stream before adopting the new one
+    if (micStream) micStream.getTracks().forEach(t => t.stop());
+    micStream = stream;
+    disconnectActiveSource();
+    micSourceNode = audioCtx.createMediaStreamSource(stream);
+    micSourceNode.connect(analyser); // deliberately NOT connected to destination
+    activeSourceNode = micSourceNode;
+  }
+
+  function stopLiveSource(){
+    if (micStream){ micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+    if (micSourceNode){ try{ micSourceNode.disconnect(); }catch(e){} micSourceNode = null; }
+    if (activeSourceNode === null) return;
+    activeSourceNode = null;
+  }
+
+  async function populateMicList(){
+    try{
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devices.filter(d => d.kind === 'audioinput');
+      micSelect.innerHTML = '';
+      inputs.forEach((d,i) => {
+        const opt = document.createElement('option');
+        opt.value = d.deviceId;
+        opt.textContent = d.label || `Input ${i+1}`;
+        micSelect.appendChild(opt);
+      });
+      micSelect.style.display = inputs.length > 1 ? 'block' : 'none';
+    } catch(e){ /* labels unavailable until permission granted; harmless */ }
+  }
+
+
+  // ===== FILE / LIVE SWITCH =====
+  inputModeButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      inputModeButtons.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const mode = btn.dataset.mode;
+      inputMode = mode;
+      if (mode === 'file'){
+        liveControls.style.display = 'none';
+        fileControls.style.display = 'block';
+        stopLiveSource();
+        micBtn.textContent = 'Enable Microphone';
+        micBtn.classList.remove('on');
+        liveStatus.textContent = 'Not listening';
+        liveStatus.classList.remove('on');
+        if (audioCtx && audioEl.src){ initAudio(); connectFileSource(); recBtn.disabled = false; }
+        else { recBtn.disabled = true; }
+      } else {
+        fileControls.style.display = 'none';
+        liveControls.style.display = 'block';
+        if (playing){ audioEl.pause(); playBtn.textContent = 'PLAY'; playing = false; }
+        recBtn.disabled = !micStream;
+      }
+    });
+  });
+
+  micBtn.addEventListener('click', async () => {
+    initAudio();
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+    if (!micStream){
+      try{
+        liveStatus.textContent = 'Requesting microphone…';
+        await connectLiveSource(micSelect.value || undefined);
+        await populateMicList();
+        micBtn.textContent = 'Disable Microphone';
+        micBtn.classList.add('on');
+        liveStatus.textContent = 'Listening';
+        liveStatus.classList.add('on');
+        liveStartTime = performance.now();
+        recBtn.disabled = false;
+        veil.classList.add('hidden');
+        panel.classList.remove('collapsed');
+      } catch(err){
+        liveStatus.textContent = 'Microphone access denied or unavailable';
+        liveStatus.classList.remove('on');
+      }
+    } else {
+      stopLiveSource();
+      micBtn.textContent = 'Enable Microphone';
+      micBtn.classList.remove('on');
+      liveStatus.textContent = 'Not listening';
+      liveStatus.classList.remove('on');
+      recBtn.disabled = true;
+    }
+  });
+
+
+  // ===== EFFECT BUTTONS =====
+  // Scanlines, vignette, sync roll.
+  document.getElementById('fxScanlines').addEventListener('click', function(){
+    document.body.classList.toggle('no-scanlines');
+    this.classList.toggle('active', !document.body.classList.contains('no-scanlines'));
+  });
+  document.getElementById('fxVignette').addEventListener('click', function(){
+    document.body.classList.toggle('no-vignette');
+    this.classList.toggle('active', !document.body.classList.contains('no-vignette'));
+  });
+  document.getElementById('fxSync').addEventListener('click', function(){
+    document.body.classList.toggle('no-sync');
+    this.classList.toggle('active', !document.body.classList.contains('no-sync'));
+  });
+
+
+  // ===== PIXELATE CONTROLS =====
+  // Once everything is drawn at full resolution, shrink the whole picture down to a small offscreen canvas, then blow it back up with smoothing turned off.
+  // Nearest-neighbor scaling turns smooth gradients and curves into hard, blocky squares
+  // "Pixel Size" is how many real screen pixels each of the blocks covers; bigger = chunkier, lower = subtler.
+  const fxPixelateBtn = document.getElementById('fxPixelate');
+  const pixelSizeRow = document.getElementById('pixelSizeRow');
+  const pixelSizeSlider = document.getElementById('pixelSizeSlider');
+  const pixelSizeVal = document.getElementById('pixelSizeVal');
+
+  fxPixelateBtn.addEventListener('click', function(){
+    pixelateOn = !pixelateOn;
+    this.classList.toggle('active', pixelateOn);
+    pixelSizeRow.style.opacity = pixelateOn ? '1' : '0.4';
+    resize();
+  });
+  pixelSizeSlider.addEventListener('input', () => {
+    pixelSize = parseInt(pixelSizeSlider.value);
+    pixelSizeVal.textContent = pixelSize;
+    resize();
+  });
+
+  micSelect.addEventListener('change', async () => {
+    if (micStream) await connectLiveSource(micSelect.value);
+  });
+
+  document.getElementById('veilLiveBtn').addEventListener('click', () => {
+    const liveModeBtn = inputModeButtons.find(b => b.dataset.mode === 'live');
+    liveModeBtn.click();
+    panel.classList.remove('collapsed');
+    micBtn.click();
+  });
+
+
+  // ===== LOADING & PLAYING A TRACK =====
+  // Choose a file, play, pause, stop, and show or hide the panel.
+  fileInput.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    initAudio();
+    connectFileSource();
+    const url = URL.createObjectURL(file);
+    audioEl.src = url;
+    trackName.textContent = file.name;
+    playBtn.disabled = false;
+    recBtn.disabled = false;
+    veil.classList.add('hidden');
+    panel.classList.remove('collapsed');
+  });
+
+  let playing = false;
+  playBtn.addEventListener('click', () => {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (!playing){
+      audioEl.play();
+      playBtn.textContent = 'PAUSE';
+      stopBtn.disabled = false;
+      playing = true;
+    } else {
+      audioEl.pause();
+      playBtn.textContent = 'PLAY';
+      playing = false;
+    }
+  });
+  stopBtn.addEventListener('click', () => {
+    audioEl.pause();
+    audioEl.currentTime = 0;
+    playBtn.textContent = 'PLAY';
+    playing = false;
+  });
+  audioEl.addEventListener('ended', () => {
+    playBtn.textContent = 'PLAY';
+    playing = false;
+  });
+
+  toggleBtn.addEventListener('click', () => panel.classList.toggle('collapsed'));
+
+  
+  // ===== SETTINGS (safe to edit) =====
+  // Glyph sets, sigil points and custom colours.
+  const CONFIG = {
+    // Named glyph sets. Add your own array here and it'll show up if you also add an <option> for it in the "Glyph Ring" <select> in the HTML.
+    glyphSets: {
+      planetary: ['♄','♃','♂','☉','♀','☿','☽'],                        // Saturn -> Moon
+      elemental: ['🜂','🜃','🜁','🜄'],                                  // fire earth air water
+      alchemical: ['🜂','🜃','🜁','🜄','☿','☽','☉'],                     // elements + mercury, moon, sun
+      runic:     ['ᚠ','ᚢ','ᚦ','ᚨ','ᚱ','ᚲ','ᚷ','ᚹ','ᚺ','ᚾ','ᛁ','ᛃ'],    // Norse runes
+    },
+    activeGlyphSet: 'planetary',
+    activeGlyphs: [],          // populated by applyGlyphSet() below
+    sigilPoints: 7,            // 3 = triangle, 12 = twelve-pointed star
+    customPalette: {           // used when stage = 'custom'
+      bg: [10,9,6], a:[201,162,39], b:[201,162,39],
+    },
+  };
+  function applyGlyphSet(name){
+    CONFIG.activeGlyphSet = name;
+    CONFIG.activeGlyphs = CONFIG.glyphSets[name] ? [...CONFIG.glyphSets[name]] : CONFIG.activeGlyphs;
+  }
+  applyGlyphSet('planetary');
+
+  function hexToRgb(hex){
+    const m = hex.replace('#','');
+    const n = parseInt(m, 16);
+    return [ (n>>16)&255, (n>>8)&255, n&255 ];
+  }
+
+
+  // ===== GLYPH RING MENU =====
+  const glyphSetSelect = document.getElementById('glyphSetSelect');
+  const customGlyphsInput = document.getElementById('customGlyphs');
+  glyphSetSelect.addEventListener('change', () => {
+    if (glyphSetSelect.value === 'custom'){
+      customGlyphsInput.style.display = 'block';
+      updateCustomGlyphs();
+    } else {
+      customGlyphsInput.style.display = 'none';
+      applyGlyphSet(glyphSetSelect.value);
+    }
+  });
+  function updateCustomGlyphs(){
+    const raw = customGlyphsInput.value.trim();
+    const list = raw.split(',').map(s => s.trim()).filter(Boolean);
+    CONFIG.activeGlyphs = list.length ? list : CONFIG.glyphSets.planetary;
+  }
+  customGlyphsInput.addEventListener('input', updateCustomGlyphs);
+
+
+  // ===== SIGIL POINTS SLIDER =====
+  const sigilPtsSlider = document.getElementById('sigilPtsSlider');
+  const sigilPtsVal = document.getElementById('sigilPtsVal');
+  sigilPtsSlider.addEventListener('input', () => {
+    CONFIG.sigilPoints = parseInt(sigilPtsSlider.value);
+    sigilPtsVal.textContent = CONFIG.sigilPoints;
+  });
+
+
+  // ===== COLOUR PICKERS =====
+  // These show when the Custom stage button is selected.
+  const colorBg = document.getElementById('colorBg');
+  const colorA = document.getElementById('colorA');
+  const colorB = document.getElementById('colorB');
+  function syncCustomPalette(){
+    CONFIG.customPalette.bg = hexToRgb(colorBg.value);
+    CONFIG.customPalette.a = hexToRgb(colorA.value);
+    CONFIG.customPalette.b = hexToRgb(colorB.value);
+  }
+  [colorBg, colorA, colorB].forEach(el => el.addEventListener('input', syncCustomPalette));
+  syncCustomPalette();
+
+
+  // ===== COLOUR STAGES =====
+  // Alchemical and chakra palettes, and their buttons.
+  // Two named sets of "stages" the palette can move through.
+  // Add a new array here (and one line in the STAGE_SETS object) to create another set of your own —
+  // the button row and math below adapt automatically to however many stages a set has.
+  const STAGE_SETS = {
+    greatWork: [
+      { name:'Nigredo',    bg:[10,9,6],     a:[26,15,46],   b:[201,162,39] },
+      { name:'Albedo',     bg:[14,14,16],   a:[232,226,208],b:[155,163,168] },
+      { name:'Citrinitas', bg:[18,12,4],    a:[201,162,39], b:[217,142,47] },
+      { name:'Rubedo',     bg:[16,6,4],     a:[138,46,31],  b:[192,67,42] },
+    ],
+    energy: [ // seven chakras, root -> crown
+      { name:'Root',         bg:[16,3,3],  a:[120,10,10],  b:[214,40,40]  },
+      { name:'Sacral',       bg:[18,9,2],  a:[168,84,18],  b:[242,121,45] },
+      { name:'Solar Plexus', bg:[18,15,2], a:[168,138,16], b:[244,208,63] },
+      { name:'Heart',        bg:[2,15,6],  a:[24,90,32],   b:[76,175,80]  },
+      { name:'Throat',       bg:[2,8,18],  a:[13,71,161],  b:[33,150,243] },
+      { name:'Third Eye',    bg:[6,3,20],  a:[40,53,147],  b:[92,107,192] },
+      { name:'Crown',        bg:[12,2,16], a:[106,27,154], b:[186,104,200]},
+    ],
+  };
+  let activeStageSet = 'greatWork';
+
+  function buildStageButtons(){
+    const container = document.getElementById('stageIndividualButtons');
+    container.innerHTML = '';
+    STAGE_SETS[activeStageSet].forEach((stage, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'sigil-btn stage-btn';
+      btn.dataset.stage = String(i);
+      btn.textContent = stage.name;
+      btn.addEventListener('click', () => {
+        [...document.querySelectorAll('.stage-btn')].forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        stageMode = btn.dataset.stage;
+      });
+      container.appendChild(btn);
+    });
+  }
+
+  document.querySelectorAll('.stage-set-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.stage-set-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      activeStageSet = btn.dataset.set;
+      buildStageButtons();
+      // switching sets resets to Auto so stage numbers don't carry stale meaning
+      stageMode = 'auto';
+      [...document.querySelectorAll('.stage-btn')].forEach(b => b.classList.remove('active'));
+      document.querySelector('.stage-btn[data-stage="auto"]').classList.add('active');
+    });
+  });
+  buildStageButtons();
+
+
+  // ===== PICKING THE CURRENT COLOUR =====
+  // Blends from one stage to the next as time passes.
+  let stageMode = 'auto'; // 'auto', a numeric index into the active set, or 'custom'
+  stageButtons.forEach(btn => { // wires the static Auto / Custom buttons
+    btn.addEventListener('click', () => {
+      [...document.querySelectorAll('.stage-btn')].forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      stageMode = btn.dataset.stage;
+    });
+  });
+
+  function lerp(a,b,t){ return a + (b-a)*t; }
+  function lerpColor(c1,c2,t){
+    return [ lerp(c1[0],c2[0],t), lerp(c1[1],c2[1],t), lerp(c1[2],c2[2],t) ];
+  }
+  function rgb(c, alpha=1){ return `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${alpha})`; }
+
+  function currentPalette(){
+    if (stageMode === 'custom'){
+      stageLabel.textContent = 'Custom';
+      return CONFIG.customPalette;
+    }
+    const stages = STAGE_SETS[activeStageSet];
+    const segments = stages.length - 1;
+    let frac = 0;
+    if (stageMode === 'auto'){
+      if (inputMode === 'live'){
+        const cycleSeconds = 240; // full loop length for live sets; edit freely
+        const elapsed = (performance.now() - liveStartTime) / 1000;
+        frac = (elapsed % cycleSeconds) / cycleSeconds;
+      } else {
+        const dur = audioEl.duration || 0;
+        frac = dur > 0 ? Math.min(1, audioEl.currentTime / dur) : 0;
+      }
+    } else {
+      frac = parseInt(stageMode) / segments;
+    }
+    const scaled = frac * segments;
+    const idx = Math.min(segments-1, Math.floor(scaled));
+    const t = scaled - idx;
+    const s1 = stages[idx], s2 = stages[idx+1];
+    stageLabel.textContent = t < 0.5 ? s1.name : s2.name;
+    return {
+      bg: lerpColor(s1.bg, s2.bg, t),
+      a:  lerpColor(s1.a, s2.a, t),
+      b:  lerpColor(s1.b, s2.b, t),
+    };
+  }
+
+
+  // ===== LISTENING =====
+  // Splits the sound into one loudness level per glyph, low to high.
+  function bandEnergies(count){
+    const groups = new Array(count).fill(0);
+    const n = bandCount;
+    const usable = Math.floor(n * 0.85);
+    for (let i=0;i<groups.length;i++){
+      const startFrac = Math.pow(i/groups.length, 1.6);
+      const endFrac = Math.pow((i+1)/groups.length, 1.6);
+      const start = Math.floor(startFrac * usable);
+      const end = Math.max(start+1, Math.floor(endFrac * usable));
+      let sum = 0, count2 = 0;
+      for (let j=start;j<end;j++){ sum += freqData[j]; count2++; }
+      groups[i] = count2 ? (sum/count2)/255 : 0;
+    }
+    return groups;
+  }
+
+
+  // ===== THE THREE PRINCIPLES =====
+  // Salt 🜔 = bass (breath), Sulphur 🜍 = mids (glow), Mercury ☿ = treble (static).
+  // Each one learns how quiet and loud THIS song gets, then reports 0 to 1.
+  function makePrinciple(lowHz, highHz){
+    return { lowHz, highHz, floor:0, peak:0, level:0 };
+  }
+  const salt = makePrinciple(30, 150);
+  const sulphur = makePrinciple(300, 2000);
+  const mercury = makePrinciple(4000, 12000);
+
+  function listen(pr){
+    const hzPerSlot = audioCtx.sampleRate / analyser.fftSize;
+    const from = Math.floor(pr.lowHz / hzPerSlot);
+    const to = Math.min(bandCount, Math.ceil(pr.highHz / hzPerSlot));
+    let sum = 0;
+    for (let i=from;i<to;i++) sum += freqData[i];
+    const raw = sum / (to-from) / 255;
+    pr.floor = raw < pr.floor ? raw : pr.floor + (raw - pr.floor)*0.01;
+    pr.peak = Math.max(raw, pr.peak*0.997);
+    const target = Math.min(1, Math.max(0, (raw - pr.floor) / Math.max(0.08, pr.peak - pr.floor)) * sensitivity);
+    pr.level += (target - pr.level) * (target > pr.level ? 0.6 : 0.15);   // rise fast, fall gently
+    return pr.level;
+  }
+
+  let saltAverage = 0, lastBeat = 0;
+  let glitch = 0;      // jumps to 1 on a strong beat, then dies quickly
+
+  // ===== PARTICLES =====
+  // Creates 90 drifting dots.
+  const particles = [];
+  function seedParticles(){
+    particles.length = 0;
+    const count = 90;
+    for (let i=0;i<count;i++){
+      particles.push({
+        a: Math.random()*Math.PI*2,
+        r: 60 + Math.random()*400,
+        speed: (Math.random()*0.4+0.1) * (Math.random()<0.5?-1:1),
+        size: 0.6 + Math.random()*2.2,
+        wobble: Math.random()*Math.PI*2,
+      });
+    }
+  }
+  seedParticles();
+
+  // What the three particle controls change
+  let particleScale = 1, particleTriangles = false, particleStarfield = false;
+  const partSizeSlider = document.getElementById('partSizeSlider');
+  partSizeSlider.addEventListener('input', () => {
+    particleScale = parseFloat(partSizeSlider.value);
+    document.getElementById('partSizeVal').textContent = particleScale.toFixed(1);
+  });
+  document.getElementById('partTriBtn').addEventListener('click', function(){
+    particleTriangles = !particleTriangles;            // ! means "the opposite"
+    this.classList.toggle('active', particleTriangles);
+  });
+  document.getElementById('partStarBtn').addEventListener('click', function(){
+    particleStarfield = !particleStarfield;
+    this.classList.toggle('active', particleStarfield);
+  });
+
+  // A star has a sideways position (x, y) and a depth (z): 1 is far, near 0 is close
+  function newStar(p, z){
+    p.x = Math.random()*2 - 1;
+    p.y = Math.random()*2 - 1;
+    p.z = z;
+  }
+  particles.forEach(p => newStar(p, 0.1 + Math.random()*0.9));
+
+
+  // ===== CENTRAL SIGIL =====
+  // Every point count has ONE fixed shape. The music doesn't rewire it.
+  let sigilRotation = 0;
+
+  function sigilShapes(n){
+    // start at a corner, then jump "step" corners each time
+    const ring = (start, step, count) => Array.from({length:count}, (_, i) => (start + i*step) % n);
+    if (n <= 4) return [ring(0,1,n)];                              // triangle, square
+    if (n % 2 === 0) return [ring(0,2,n/2), ring(1,2,n/2)];        // 6, 8, 10, 12
+    if (n === 9) return [ring(0,3,3), ring(1,3,3), ring(2,3,3)];   // three triangles
+    return [ring(0, {5:2, 7:3, 11:4}[n], n)];                      // stars
+  }
+
+  function cornerPoints(cx, cy, radius, n){
+    return Array.from({length:n}, (_, i) => {
+      const ang = (i/n)*Math.PI*2 + sigilRotation - Math.PI/2;
+      return [cx + Math.cos(ang)*radius, cy + Math.sin(ang)*radius];
+    });
+  }
+
+  function strokeSigil(coords){
+    ctx.beginPath();
+    sigilShapes(coords.length).forEach(shape => {
+      shape.forEach((corner, i) => {
+        const [x,y] = coords[corner];
+        if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      });
+      ctx.closePath();
+    });
+    ctx.stroke();
+  }
+
+  function drawSigil(cx, cy, baseRadius, palette){
+    const n = CONFIG.sigilPoints;
+    const radius = baseRadius * (0.95 + salt.level*0.1);           // SALT: a slow breath
+    const glow = sulphur.level;                                    // SULPHUR: phosphor glow
+    const coords = cornerPoints(cx, cy, radius, n);
+    ctx.save();
+
+    // Chromatic Glitch: on a strong beat the image splits
+    if (glitch > 0.05){
+      const shift = glitch*7 + Math.random()*glitch*4;
+      ctx.lineWidth = 1;
+      [[-shift,'192,67,42'], [shift,'232,226,208']].forEach(([dx, colour]) => {
+        ctx.strokeStyle = `rgba(${colour},${glitch*0.45})`;
+        strokeSigil(cornerPoints(cx+dx, cy, radius, n));
+      });
+    }
+    glitch *= 0.8;
+
+    ctx.lineWidth = 1 + glow*0.8;
+    ctx.strokeStyle = rgb(palette.b, 0.45 + glow*0.35);
+    ctx.shadowBlur = (3 + glow*11) * scale;
+    ctx.shadowColor = rgb(palette.b, 0.8);
+    strokeSigil(coords);
+
+    // MERCURY: square pixel corners that flicker like static
+    coords.forEach(([x,y]) => {
+      const flicker = Math.random() < mercury.level*0.4;
+      const size = flicker ? 7 : 4;
+      ctx.fillStyle = rgb(palette.a, flicker ? 1 : 0.55);
+      ctx.fillRect(x - size/2, y - size/2, size, size);
+    });
+    ctx.restore();
+  }
+
+  // ===== GEOMETRY RINGS =====
+  // Overlapping circles behind the sigil.
+  function drawGeometryRing(cx, cy, baseR, energy, palette, layers, rot){
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    for (let l=0; l<layers; l++){
+      const r = baseR + l*26 + energy*40;
+      const petals = 6;
+      ctx.beginPath();
+      for (let i=0;i<petals;i++){
+        const ang = (i/petals)*Math.PI*2;
+        const px = Math.cos(ang)*r, py = Math.sin(ang)*r;
+        ctx.moveTo(px + r*0.58, py);   // lift the pen to where this circle starts
+        ctx.arc(px,py, r*0.58, 0, Math.PI*2);
+      }
+      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = rgb(palette.a, 0.10 + energy*0.10);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+
+  // ===== GLYPH RING =====
+  // Each symbol grows with its own band of sound.
+  // Each glyph is drawn ONCE in high detail and kept.
+  // As the small picture glides across the big pixel grid, different dots get picked up, so the edges morph.
+  const glyphCache = new Map();
+  function glyphSprite(glyph, colour, level){
+    const key = [glyph, colour, level, dpr].join('|');
+    let sprite = glyphCache.get(key);
+    if (sprite) return sprite;
+    if (glyphCache.size > 300) glyphCache.clear();         // don't hoard old colours
+    const blur = (10 + level*30) / (0.8 + level*0.9);      // cancels the later resize
+    const size = Math.ceil((60 + blur*2) * dpr);
+    sprite = document.createElement('canvas');
+    sprite.width = sprite.height = size;
+    const g = sprite.getContext('2d');
+    g.font = `${28*dpr}px serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.shadowBlur = blur;
+    g.shadowColor = `rgba(${colour},0.9)`;
+    g.fillStyle = `rgb(${colour})`;
+    g.fillText(glyph, size/2, size/2);
+    glyphCache.set(key, sprite);
+    return sprite;
+  }
+
+  function drawPlanetRing(cx, cy, radius, energies, palette, rot){
+    const glyphs = CONFIG.activeGlyphs;
+    ctx.save();
+    ctx.font = '28px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i=0;i<glyphs.length;i++){
+      const ang = (i/glyphs.length)*Math.PI*2 + rot;
+      const e = energies[i]*sensitivity;
+      const r = radius + e*30;
+      const x = cx + Math.cos(ang)*r;
+      const y = cy + Math.sin(ang)*r;
+      ctx.save();
+      ctx.translate(x,y);
+      const scale = 0.8 + e*0.9;
+      ctx.scale(scale, scale);
+      if (pixelateOn){
+        // round the colour and brightness a little so pictures can be reused
+        const colour = palette.b.map(v => Math.round(v/8)*8).join(',');
+        const level = Math.round(Math.min(e, 1.5)*4)/4;
+        const sprite = glyphSprite(glyphs[i], colour, level);
+        const side = sprite.width / dpr;
+        ctx.imageSmoothingEnabled = false;       // hard edges: this makes the morph
+        ctx.globalAlpha = Math.min(1, 0.55 + e*0.45);
+        ctx.drawImage(sprite, -side/2, -side/2, side, side);
+      } else {
+        ctx.shadowBlur = (10 + e*30) * scale;
+        ctx.shadowColor = rgb(palette.b, 0.9);
+        ctx.fillStyle = rgb(palette.b, 0.55 + e*0.45);
+        ctx.fillText(glyphs[i], 0, 0);
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+
+  // ===== SPECTRUM RING =====
+  // 96 bars around the outside - much like those trailer park girls.
+  function drawSpectrumRing(cx, cy, radius, palette){
+    const bars = 96;
+    ctx.save();
+    for (let i=0;i<bars;i++){
+      const step = Math.min(i, bars - i);        // 0 at the top, 48 at the bottom, same on both sides
+      const idx = Math.floor((step/bars) * 2 * bandCount * 0.7);
+      const v = (freqData[idx]/255) * sensitivity;
+      const ang = (i/bars)*Math.PI*2 - Math.PI/2;   // minus a quarter turn = 12 o'clock
+      const len = 6 + v*46;
+      const x1 = cx + Math.cos(ang)*radius;
+      const y1 = cy + Math.sin(ang)*radius;
+      const x2 = cx + Math.cos(ang)*(radius+len);
+      const y2 = cy + Math.sin(ang)*(radius+len);
+      ctx.beginPath();
+      ctx.moveTo(x1,y1);
+      ctx.lineTo(x2,y2);
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = rgb(palette.a, 0.15 + v*0.55);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+
+  // ===== MOVING THE PARTICLES =====
+  // Louder sound makes them faster and bigger.
+  function drawDot(x, y, size, turn){
+    ctx.beginPath();
+    if (particleTriangles){
+      for (let i=0;i<3;i++){                            // three corners, a third of a circle apart
+        const ang = turn + i*Math.PI*2/3;
+        const px = x + Math.cos(ang)*size*1.8, py = y + Math.sin(ang)*size*1.8;
+        if (i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+      }
+      ctx.closePath();
+    } else {
+      ctx.arc(x,y,size,0,Math.PI*2);
+    }
+    ctx.fill();
+  }
+
+  function drawParticles(cx, cy, overall, palette){
+    particles.forEach(p => {
+      p.wobble += 0.01;
+      if (particleStarfield){
+        p.z -= 0.002 + overall*0.012;                   // come closer, faster when louder
+        let x = cx + p.x/p.z * cx*0.35;                 // dividing by depth gives perspective
+        let y = cy + p.y/p.z * cy*0.35;
+        if (p.z < 0.05 || x < 0 || x > cx*2 || y < 0 || y > cy*2){
+          newStar(p, 1);                                // gone past you: restart far away
+          return;
+        }
+        const near = 1 - p.z;
+        ctx.fillStyle = rgb(palette.b, 0.15 + near*0.5 + overall*0.2);
+        drawDot(x, y, p.size*particleScale*(0.3 + near*2), p.wobble);
+      } else {
+        p.a += p.speed * 0.004 * (0.4 + overall*1.6);
+        const wob = Math.sin(p.wobble) * 8;
+        const x = cx + Math.cos(p.a) * (p.r + wob);
+        const y = cy + Math.sin(p.a) * (p.r*0.75 + wob);
+        ctx.fillStyle = rgb(palette.b, 0.15 + overall*0.35);
+        drawDot(x, y, p.size*particleScale*(0.6 + overall*1.8), p.wobble);
+      }
+    });
+  }
+
+  // ===== MAIN LOOP =====
+  // Runs about once per screen refresh: listen, then draws everything.
+  function formatTime(s){
+    if (!isFinite(s)) return '00:00';
+    const m = Math.floor(s/60), sec = Math.floor(s%60);
+    return `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+  }
+
+  let nextFrame = 0, frameCount = 0;
+  function loop(time = performance.now()){
+    requestAnimationFrame(loop);
+    if (time < nextFrame - 2) return;           // too soon: skip this screen refresh
+    nextFrame = Math.max(nextFrame + 1000/60, time);
+    const w = window.innerWidth, h = window.innerHeight;
+    const cx = w/2, cy = h/2;
+
+    const palette = currentPalette();
+
+    // trailing fade instead of hard clear
+    ctx.fillStyle = rgb(palette.bg, 0.16);
+    ctx.fillRect(0,0,w,h);
+
+    if (!analyser){
+      timeLabel.textContent = '00:00 / 00:00';
+      return;
+    }
+
+    analyser.getByteFrequencyData(freqData);
+    const glyphCount = CONFIG.activeGlyphs.length;
+    const energies = bandEnergies(glyphCount);
+    const overall = energies.reduce((a,b)=>a+b,0)/energies.length * sensitivity;
+    const bass = (energies[0] + (energies[1]??energies[0])) / 2;
+
+    listen(salt); listen(sulphur); listen(mercury);
+    // a beat = the bass jumps well above its recent average
+    const now = performance.now();
+    if (salt.level > 0.55 && salt.level > saltAverage + 0.2 && now - lastBeat > 250){
+      glitch = 1;
+      lastBeat = now;
+    }
+    saltAverage += (salt.level - saltAverage)*0.08;
+
+    sigilRotation += 0.003;   // one slow, steady spin
+
+    const minDim = Math.min(w,h);
+
+    drawParticles(cx, cy, overall, palette);
+    drawGeometryRing(cx, cy, minDim*0.10, bass, palette, 3, sigilRotation*0.3);
+    drawSpectrumRing(cx, cy, minDim*0.30, palette);
+    drawPlanetRing(cx, cy, minDim*0.22, energies, palette, -sigilRotation*0.6);
+    drawSigil(cx, cy, minDim*0.13, palette);
+
+    if (inputMode === 'live' && micStream){
+      const elapsed = (performance.now() - liveStartTime) / 1000;
+      timeLabel.textContent = `LIVE ${formatTime(elapsed)}`;
+    } else {
+      timeLabel.textContent = `${formatTime(audioEl.currentTime)} / ${formatTime(audioEl.duration)}`;
+    }
+
+    // record every second frame: 30 per second
+    if (recording && (frameCount++ % 1 === 0)) drawRecordingFrame();
+  }
+  loop();
+
+
+  // ===== RECORDING =====
+  // The on-screen effects are separate layers on top of the canvas, so a recording can't see them.
+  // While recording, copy each frame to a second canvas and paint the same effects onto that copy.
+  const recCanvas = document.createElement('canvas');
+  const recCtx = recCanvas.getContext('2d');
+
+  // Scanlines and vignette never change shape, so paint each ONCE and stamp it
+  const lineLayer = document.createElement('canvas');
+  const shadeLayer = document.createElement('canvas');
+
+  function buildLayers(w, h, k){
+    [recCanvas, lineLayer, shadeLayer].forEach(c => {
+      c.width = 2*Math.round(w*k/2);             // MP4 needs even numbers
+      c.height = 2*Math.round(h*k/2);
+    });
+    const lines = lineLayer.getContext('2d');
+    lines.setTransform(k,0,0,k,0,0);
+    lines.fillStyle = 'rgba(255,255,255,0.05)';
+    for (let y=0;y<h;y+=3) lines.fillRect(0,y,w,1);
+
+    const sh = shadeLayer.getContext('2d');
+    sh.setTransform(k,0,0,k,0,0);
+    sh.translate(w/2,h/2);
+    sh.scale(w/h,1);                             // stretch a circle into an oval
+    const shade = sh.createRadialGradient(0,0,0, 0,0,h*0.707);
+    shade.addColorStop(0.55,'rgba(0,0,0,0)');
+    shade.addColorStop(1,'rgba(0,0,0,0.55)');
+    sh.fillStyle = shade;
+    sh.fillRect(-h/2,-h/2,h,h);
+  }
+
+  let builtFor = '';
+  function drawRecordingFrame(){
+    const w = window.innerWidth, h = window.innerHeight, now = performance.now();
+    // video size: screen quality, but no bigger than 1080p
+    const k = Math.min(dpr, 1920/Math.max(w,h), 1080/Math.min(w,h));
+    const size = `${w}x${h}x${k}`;
+    if (size !== builtFor){ buildLayers(w,h,k); builtFor = size; }
+    const off = name => document.body.classList.contains('no-' + name);
+
+    recCtx.setTransform(1,0,0,1,0,0);
+    recCtx.fillStyle = '#0a0906';
+    recCtx.fillRect(0,0,recCanvas.width,recCanvas.height);
+    recCtx.imageSmoothingEnabled = false;        // keep the pixel blocks crisp
+    recCtx.drawImage(canvas, 0,0, recCanvas.width, recCanvas.height);
+
+    if (!off('scanlines')){
+      const t = (now/6200) % 1;                  // same flicker timing as the screen
+      recCtx.globalAlpha = (t>0.425 && t<0.435) ? 0.6 : (t>0.715 && t<0.725) ? 0.7 : 0.9;
+      recCtx.drawImage(lineLayer,0,0);
+      recCtx.globalAlpha = 1;
+    }
+    if (!off('vignette')) recCtx.drawImage(shadeLayer,0,0);
+    if (!off('sync')){
+      recCtx.setTransform(k,0,0,k,0,0);
+      const top = -60 + ((now/9000) % 1) * (h+60);    // rolls down every 9 seconds
+      const band = recCtx.createLinearGradient(0,top,0,top+60);
+      band.addColorStop(0,'rgba(255,255,255,0.05)');
+      band.addColorStop(1,'rgba(255,255,255,0)');
+      recCtx.fillStyle = band;
+      recCtx.fillRect(0,top,w,60);
+    }
+  }
+
+  let recorder, chunks = [];
+  let recording = false;
+
+  recBtn.addEventListener('click', () => {
+    if (!recording){
+      drawRecordingFrame();
+      const canvasStream = recCanvas.captureStream(60);   // record the copy, effects included
+      const combined = new MediaStream([
+        ...canvasStream.getVideoTracks(),
+        ...recDest.stream.getAudioTracks(),
+      ]);
+      // try MP4 first (often handled by the graphics chip), then WebM
+      const mime = ['video/mp4;codecs=avc1.640028,mp4a.40.2',   // H.264, the common MP4
+                    'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+                   .find(type => MediaRecorder.isTypeSupported(type));
+      recorder = new MediaRecorder(combined, { mimeType: mime, videoBitsPerSecond: 8_000_000 });
+      chunks = [];
+      recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+      recorder.onstop = () => {
+        const type = recorder.mimeType.includes('mp4') ? 'mp4' : 'webm';
+        const blob = new Blob(chunks, { type: 'video/' + type });
+        const url = URL.createObjectURL(blob);
+        dl.href = url;
+        dl.download = `great-work-seal-${Date.now()}.${type}`;
+        dl.click();
+      };
+      recorder.start();
+      recording = true;
+      recBtn.classList.add('on');
+      if (inputMode === 'file' && !playing) playBtn.click();
+    } else {
+      recorder.stop();
+      recording = false;
+      recBtn.classList.remove('on');
+    }
+  });
+
+})();
+</script>
+</body>
+</html>
