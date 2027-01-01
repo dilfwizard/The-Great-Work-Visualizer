@@ -1,6 +1,8 @@
 # The Great Work Visualizer
 An audio visualizer that takes live audio as well as audio files, and records the output to MP4 or WEBM. Includes multiple options and FX. Test it live at https://rickysummer.com/video/great-work-visualizer or download and run locally.
 
+![hero](assets/TGWV_hero.png)
+
 ## INPUT
 On startup **The Great Work** will prompt you "Choose a track" or "Go Live". I've tested with .MP3, .WAV, and .FLAC files and all work perfectly fine. Selecting "Go Live" will engage your default microphone. The microphone input source can be changed to any input device or disabled entirely at any time in the control panel.
 
