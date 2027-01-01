@@ -31,6 +31,8 @@ The CENTRAL SIGIL itself will pulse, glow and glitch based on the audio input:
 - SUDDEN BEAT: Glitch
 
 ## PARTICLES
+![particles](assets/TGWV_particles.png)
+
 There are 90 particles floating freely in the void. You can adjust their size using the Size slider, turn them into size-adjustable triangles and engage the Starfield with the Starfield button.
 
 ## DISPLAY FX
